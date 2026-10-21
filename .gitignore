@@ -8,6 +8,6 @@ wheels/
 Icon*
 # Virtual environments
 .venv
-exemple.ipynb
+example.ipynb
 uv.lock 
 pyproject.toml
