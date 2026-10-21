@@ -1,0 +1,12 @@
+
+### Python ###
+pycache/
+
+### Datasets
+data/*
+
+### UV and venv ###
+pyproject.toml
+.python-version
+uv.lock
+
