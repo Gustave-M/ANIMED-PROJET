@@ -3,7 +3,7 @@
 pycache/
 
 ### Datasets
-data/*
+datasets/*/*
 
 ### UV and venv ###
 pyproject.toml
