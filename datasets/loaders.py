@@ -1,0 +1,239 @@
+"""
+Dataset loaders: one entry point (`build_dataloader`) for several 3D datasets.
+
+Pipeline:
+    VolumeSource.files()               -> list of {"image": path, "label": path}
+    VolumeSource.volume_transforms()   -> 3D volumes, loaded once in a CacheDataset
+    SliceDataset                       -> 2D slices + VolumeSource.slice_transforms()
+    DataLoader                         -> batches {"image": (B, C, H, W), "label": (B, 1, H, W)}
+
+See datasets/README.md for usage and how to add a dataset.
+"""
+import os
+
+import matplotlib.pyplot as plt
+import torch
+from torch.utils.data import Dataset
+
+from monai.transforms import (Compose, LoadImaged, EnsureChannelFirstd, EnsureTyped,
+                              Resized, ScaleIntensityRangePercentilesd, Orientationd, Spacingd)
+from monai.data import CacheDataset, DataLoader, MetaTensor
+
+
+# ============================================================================
+# Constants
+# ============================================================================
+
+KEYS = ["image", "label"]
+DATASETS_ROOT = os.path.dirname(os.path.abspath(__file__))
+
+# ============================================================================
+# Registry
+#
+# A dataset must be registered to be used (with @register_dataset("NAME")).
+# ============================================================================
+
+DATASETS = {}
+
+def register_dataset(name):
+    """Decorator: adds a VolumeSource class to the DATASETS registry under `name`."""
+    def wrapper(cls):
+        DATASETS[name.upper()] = cls
+        return cls
+    return wrapper
+
+
+# ============================================================================
+# Volume sources
+#
+# A common class to unify datasets (kind of interface).
+# One subclass per dataset format: file layout, reader, 3D/2D transforms.
+# ============================================================================
+
+class VolumeSource:
+    """Describes a dataset: where the files are, how to load/normalize a volume.
+    To add a dataset: subclass, implement `files`, override `volume_transforms` if needed."""
+
+    num_classes = 2
+    slice_axis = 2          # slicing axis in the volume (channel excluded)
+    reader = None           # MONAI reader (None = auto from the file extension)
+
+    def __init__(self, root=None):
+        self.root = root
+
+    # --- to implement in subclasses ---
+
+    def files(self, split="train") -> list[dict]:
+        """List of {"image": path, "label": path} for the requested split."""
+        raise NotImplementedError
+
+    # --- optional overrides (sensible defaults) ---
+
+    def volume_transforms(self, pixdim=None) -> Compose:
+        """Loading + preprocessing of a full 3D volume (cached)."""
+        t = [
+            LoadImaged(keys=KEYS, reader=self.reader, image_only=True),
+            EnsureChannelFirstd(keys=KEYS),
+            Orientationd(keys=KEYS, axcodes="RAS"),
+        ]
+        if pixdim is not None:  # e.g. (1.5, 1.5, -1): -1 keeps the original spacing
+            t.append(Spacingd(keys=KEYS, pixdim=pixdim, mode=("bilinear", "nearest")))
+        t += [
+            ScaleIntensityRangePercentilesd(keys="image", lower=0.5, upper=99.5, b_min=0.0, b_max=1.0, clip=True),
+            EnsureTyped(keys=KEYS, dtype=torch.float32),
+        ]
+        return Compose(t)
+
+    def slice_transforms(self, spatial_size=(256, 256), augment=False) -> Compose:
+        """Transforms applied to each 2D slice (resize, augmentations)."""
+        t = [Resized(keys=KEYS, spatial_size=spatial_size, mode=("bilinear", "nearest"))]
+        if augment:
+            pass  # TODO: augmentations
+            # t += 
+        return Compose(t)
+
+
+@register_dataset("INAMED")
+class InamedSource(VolumeSource):
+    num_classes = 5  # background, two kidneys, liver, and ...
+    reader = "NibabelReader"
+    splits = {
+        "train": [1, 2, 3, 5, 8, 10, 13, 19],
+        "test": [21, 22, 32, 39],
+    }
+
+    def __init__(self, root=os.path.join(DATASETS_ROOT, "inamed")):
+        super().__init__(root)
+
+    def files(self, split="train"):  # specific to the INAMED dataset structure
+        assert split == "train", "in the INAMED dataset, the test split does not contain masks"
+        return [
+            {"image": os.path.join(self.root, "%02d-T2SPIR-src.nii.gz" % p),
+             "label": os.path.join(self.root, "%02d-T2SPIR-mask.nii.gz" % p)}
+            for p in self.splits[split]
+        ]
+
+# ---------------------------------------------------------------------------
+# Add your dataset here (subclass VolumeSource + @register_dataset)
+# ---------------------------------------------------------------------------
+
+def get_source(name, **kwargs) -> VolumeSource:
+    try:
+        return DATASETS[name.upper()](**kwargs)
+    except KeyError:
+        raise ValueError(f"Unknown dataset '{name}', available: {list(DATASETS)}")
+
+
+# ============================================================================
+# 2D slice dataset
+#
+# Generic, format-independent: works on any cached 3D volumes.
+# ============================================================================
+
+def _plain(x: torch.Tensor) -> torch.Tensor:
+    """Tensor without metadata (the 3D affine makes no sense for a 2D slice)."""
+    return x.as_tensor() if isinstance(x, MetaTensor) else torch.as_tensor(x)
+
+
+class SliceDataset(Dataset):
+    """Splits 3D volumes (C, H, W, D) into 2D slices (C, H, W)."""
+
+    def __init__(self, volumes, slice_transform=None, slice_axis=2, skip_empty=True):
+        self.volumes = volumes
+        self.t = slice_transform
+        self.dim = slice_axis + 1  # +1: channel comes first
+
+        self.index = []
+        for v in range(len(volumes)):
+            lab = volumes[v]["label"]
+            for s in range(lab.shape[self.dim]):
+                if skip_empty and not lab.select(self.dim, s).any(): # skip slices without any labels
+                    continue
+                self.index.append((v, s))
+
+    def __len__(self):
+        return len(self.index)
+
+    def __getitem__(self, i):
+        v, s = self.index[i]
+        vol = self.volumes[v]
+
+        # 2D copy of the slice
+        d = {k: _plain(vol[k]).select(self.dim, s).clone() for k in KEYS}  # copy: do not modify the cache
+        if self.t is not None: # Apply augmentation to the copy
+            d = self.t(d)
+
+        return {"image": torch.as_tensor(d["image"]).float(),
+                "label": torch.as_tensor(d["label"]).round().long()}
+
+
+# ============================================================================
+# Single DataLoader
+#
+# Glues a VolumeSource, a CacheDataset and a SliceDataset together.
+# ============================================================================
+
+def build_dataloader(
+    name="INAMED",
+    split="train",
+    batch_size=4,
+    shuffle=True,
+    num_workers=1,
+    pixdim=None,
+    spatial_size=(256, 256),
+    augment=None,
+    skip_empty=True,
+    cache_rate=1.0,
+    source_kwargs=None,
+) -> DataLoader:
+    """Entry point: builds the 2D DataLoader for dataset `name`."""
+    is_train = split == "train"
+
+    source = get_source(name, **(source_kwargs or {}))
+
+    volumes = CacheDataset( # Load the 3D dataset and normalize it
+        source.files(split),
+        transform=source.volume_transforms(pixdim=pixdim),
+        cache_rate=cache_rate,
+        num_workers=num_workers,
+    )
+    ds = SliceDataset(
+        volumes,
+        slice_transform=source.slice_transforms(spatial_size=spatial_size, augment=augment),
+        slice_axis=source.slice_axis,
+        skip_empty=skip_empty,
+    )
+    return DataLoader(
+        ds,
+        batch_size=batch_size,
+        shuffle=shuffle,
+        num_workers=num_workers,
+        pin_memory=torch.cuda.is_available(),
+    )
+
+
+# ============================================================================
+# Quick visual check: python datasets/loaders.py
+# ============================================================================
+
+if __name__ == "__main__":
+    name = "INAMED"
+    loader = build_dataloader(name, split="train", shuffle=False)
+
+    batch = next(iter(loader))
+    num_classes = get_source(name).num_classes
+
+    img, lab = batch["image"], batch["label"]
+    print("image:", img.shape, img.dtype)
+    print("label:", lab.shape, lab.unique().tolist())
+
+    lab_idx = lab.argmax(1) if lab.shape[1] > 1 else lab[:, 0]
+    B = img.shape[0]
+    fig, axes = plt.subplots(2, B, figsize=(2 * B, 4), squeeze=False)
+    for k in range(B):
+        axes[0, k].imshow(img[k, 0], cmap="gray")
+        axes[1, k].imshow(lab_idx[k], vmin=0, vmax=num_classes - 1, cmap="tab10", interpolation="nearest")
+        axes[0, k].axis("off")
+        axes[1, k].axis("off")
+    plt.tight_layout()
+    plt.show()
