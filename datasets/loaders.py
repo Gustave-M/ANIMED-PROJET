@@ -5,7 +5,8 @@ Pipeline:
     VolumeSource.files()               -> list of {"image": path, "label": path}
     VolumeSource.volume_transforms()   -> 3D volumes, loaded once in a CacheDataset
     SliceDataset                       -> 2D slices + VolumeSource.slice_transforms()
-    DataLoader                         -> batches {"image": (B, C, H, W), "label": (B, 1, H, W)}
+    SegDataLoader                      -> batches {"image": (B, C, H, W), "label": (B, 1, H, W)}
+                                          + get_modalities() / get_out_channels() to size the model
 
 See datasets/README.md for usage and how to add a dataset.
 """
@@ -54,7 +55,8 @@ class VolumeSource:
     """Describes a dataset: where the files are, how to load/normalize a volume.
     To add a dataset: subclass, implement `files`, override `volume_transforms` if needed."""
 
-    num_classes = 2
+    num_classes = 2         # background included (= model out_channels)
+    modalities = ["image"]  # input channels names (model in_channels = len(modalities))
     slice_axis = 2          # slicing axis in the volume (channel excluded)
     reader = None           # MONAI reader (None = auto from the file extension)
 
@@ -96,6 +98,7 @@ class VolumeSource:
 @register_dataset("INAMED")
 class InamedSource(VolumeSource):
     num_classes = 5  # background, two kidneys, liver, and ...
+    modalities = ["T2SPIR"]
     reader = "NibabelReader"
     splits = {
         "train": [1, 2, 3, 5, 8, 10, 13, 19],
@@ -173,6 +176,22 @@ class SliceDataset(Dataset):
 # Glues a VolumeSource, a CacheDataset and a SliceDataset together.
 # ============================================================================
 
+class SegDataLoader(DataLoader):
+    """MONAI DataLoader that keeps its VolumeSource, to expose the dataset properties."""
+
+    def __init__(self, dataset, source: VolumeSource, **kwargs):
+        super().__init__(dataset, **kwargs)
+        self.source = source
+
+    def get_modalities(self) -> list[str]:
+        """Input channels names, model in_channels = len(get_modalities())."""
+        return list(self.source.modalities)
+
+    def get_out_channels(self) -> int:
+        """Number of classes, background included = model out_channels."""
+        return self.source.num_classes
+
+
 def build_dataloader(
     name="INAMED",
     split="train",
@@ -185,7 +204,7 @@ def build_dataloader(
     skip_empty=True,
     cache_rate=1.0,
     source_kwargs=None,
-) -> DataLoader:
+) -> SegDataLoader:
     """Entry point: builds the 2D DataLoader for dataset `name`."""
     is_train = split == "train"
 
@@ -203,8 +222,9 @@ def build_dataloader(
         slice_axis=source.slice_axis,
         skip_empty=skip_empty,
     )
-    return DataLoader(
+    return SegDataLoader(
         ds,
+        source,
         batch_size=batch_size,
         shuffle=shuffle,
         num_workers=num_workers,
@@ -221,7 +241,8 @@ if __name__ == "__main__":
     loader = build_dataloader(name, split="train", shuffle=False)
 
     batch = next(iter(loader))
-    num_classes = get_source(name).num_classes
+    num_classes = loader.get_out_channels()
+    print("modalities:", loader.get_modalities(), "| out_channels:", num_classes)
 
     img, lab = batch["image"], batch["label"]
     print("image:", img.shape, img.dtype)

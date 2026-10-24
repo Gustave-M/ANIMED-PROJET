@@ -37,12 +37,14 @@ files()  ->  volume_transforms()  ->  CacheDataset  ->  SliceDataset + slice_tra
 | | `get_source(name, **kwargs)` | Returns an instance of the registered source |
 | 2D slice dataset | `SliceDataset` | Generic: splits cached 3D volumes into 2D slices and applies the slice transforms |
 | Single DataLoader | `build_dataloader(...)` | Entry point: connects a source, a `CacheDataset` and a `SliceDataset` |
+| | `SegDataLoader` | Returned by `build_dataloader`: a MONAI `DataLoader` + `get_modalities()` / `get_out_channels()` (from its `source`) |
 
 ### `VolumeSource`
 
 | Member | Kind | Default |
 |---|---|---|
-| `num_classes` | attribute | `2` |
+| `num_classes` | attribute | `2` (background included, = model `out_channels`) |
+| `modalities` | attribute | `["image"]` (input channel names, model `in_channels = len(modalities)`) |
 | `slice_axis` | attribute | `2` (slicing axis, channel excluded) |
 | `reader` | attribute | `None` (MONAI picks one from the file extension) |
 | `files(split)` | **must implement** | returns `[{"image": path, "label": path}, ...]` |
@@ -73,6 +75,7 @@ Add the new class to `loaders.py`, under the `Add your dataset here` marker:
 @register_dataset("MYDATA")
 class MyDataSource(VolumeSource):
     num_classes = 3
+    modalities = ["T1", "T2"]  # one entry per input channel
     reader = None  # or "NibabelReader", "ITKReader", ...
 
     def __init__(self, root=os.path.join(DATASETS_ROOT, "mydata")):

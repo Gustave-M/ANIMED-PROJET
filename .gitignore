@@ -1,6 +1,7 @@
 
 ### Python ###
 pycache/
+__pycache__/
 
 ### Datasets
 datasets/*/*
@@ -10,3 +11,6 @@ pyproject.toml
 .python-version
 uv.lock
 
+
+### Trained models (checkpoints) ###
+models/
