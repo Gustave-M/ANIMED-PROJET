@@ -1,0 +1,26 @@
+# DATASET CONFIG: INAMED, 2D slices, no augmentations
+# Same preprocessing as animed-v1.yaml, augmentations section is intentionally empty.
+# Used for inference or augmentation-free evaluation.
+
+name: INAMED
+root: null
+
+splits:
+  train: [1, 2, 3, 5, 8, 10, 13, 19]
+
+preprocessing:
+  orientation: RAS
+  pixdim: null
+  intensity:
+    lower: 0.5
+    upper: 99.5
+    b_min: 0.0
+    b_max: 1.0
+    clip: true
+  cache_rate: 1.0
+
+slicing:
+  spatial_size: [256, 256]
+  skip_empty: true
+
+augmentations: []

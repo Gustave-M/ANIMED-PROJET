@@ -1,0 +1,58 @@
+# TRAINING CONFIG: MiniUNet2D on INAMED
+# python training/train.py --config configs/training/miniUNet-v1.yaml
+# Note (PyYAML): write floats with a dot, `1.0e-3` and not `1e-3` (which is read as a string)
+
+experiment:
+  name: miniUNet-v1     # run folder: models/<name>_<YYYYmmdd_HHMMSS>/
+  seed: 42              # null = not deterministic
+  device: auto          # auto (cuda if available), cuda, cpu
+
+data:
+  dataset_config: configs/datasets/animed-v1.yaml
+  train_split: train
+  batch_size: 4
+  num_workers: 1
+  shuffle: true
+
+# in_channels / out_channels are not set here: they come from the dataset (modalities / num_classes)
+model:
+  architecture: MiniUNet2D   # see ARCHITECTURES in architectures/__init__.py
+  kwargs:
+    base: 16
+    dropout: 0.0
+
+loss:
+  name: DiceCELoss           # class in monai.losses
+  kwargs:
+    softmax: true
+    to_onehot_y: true        # the mask has 1 channel (class indices), the prediction out_channels
+    lambda_dice: 1.0
+    lambda_ce: 1.0
+
+optimizer:
+  name: Adam                 # class in torch.optim (Adam, AdamW, SGD, ...)
+  kwargs:
+    lr: 1.0e-3
+    weight_decay: 0.0
+
+scheduler:
+  name: null                 # class in torch.optim.lr_scheduler (e.g. CosineAnnealingLR), null = constant lr
+  kwargs: {}                 # e.g. {T_max: 6} for CosineAnnealingLR (stepped once per epoch)
+
+training:
+  epochs: 6
+
+# No validation split yet: the validation runs on the train split, without augmentation
+validation:
+  enabled: true
+  split: train
+  every_n_epochs: 1          # mean Dice over the foreground classes -> "val_dice"
+
+checkpoint:
+  output_dir: models
+  save_every_n_epochs: 1     # epoch_XXX.pt, null = never
+  save_last: true            # last.pt
+  save_best: true            # best.pt, according to `monitor`
+  monitor: val_dice          # val_dice or train_loss
+  mode: max                  # max for val_dice, min for train_loss
+

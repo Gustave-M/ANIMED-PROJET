@@ -1,0 +1,33 @@
+
+# TRAIN CONFIG
+
+train_loader:
+  _target_: datasets.loaders.build_dataloader
+
+dataset: INAMED
+_target_: d
+
+
+
+
+
+### Dataset: INAMED
+
+### Augmentations
+# resize size?
+# flip, crop, etc...
+
+
+# Architecture
+
+### Training params
+# lr, loss, etc...
+# save every n epoch
+# keep best ?
+# dropout
+# batch size
+# num_workers
+# seed
+# 
+
+# Paths (where to save etc...)

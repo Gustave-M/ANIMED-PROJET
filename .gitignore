@@ -14,3 +14,6 @@ uv.lock
 
 ### Trained models (checkpoints) ###
 models/
+
+### Inference outputs ###
+outputs/

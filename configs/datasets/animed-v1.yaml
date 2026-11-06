@@ -1,0 +1,106 @@
+# DATASET CONFIG: INAMED, 2D slices of the T2SPIR volumes
+# Used by datasets.loaders.build_dataloader_from_config(cfg, split, augment=...)
+# (batch_size / shuffle / num_workers are set by the training or inference config)
+
+name: INAMED            # registered dataset name (see DATASETS in datasets/loaders.py)
+root: null              # null = default folder of the source (datasets/inamed/)
+
+# Patient ids per split (null = the defaults of the source class)
+# No validation split for now: training and validation both use "train"
+splits:
+  train: [1, 2, 3, 5, 8, 10, 13, 19]
+
+# --- 3D preprocessing (applied once, then cached) ---
+preprocessing:
+  orientation: RAS
+  pixdim: null          # target spacing, e.g. [1.5, 1.5, -1] (-1 keeps the original spacing), null = no resampling
+  intensity:            # ScaleIntensityRangePercentilesd (percentiles go from 0 to 100!)
+    lower: 0.5
+    upper: 99.5
+    b_min: 0.0
+    b_max: 1.0
+    clip: true
+  cache_rate: 1.0       # fraction of the volumes kept in memory
+
+# --- 2D slices ---
+slicing:
+  spatial_size: [256, 256]
+  skip_empty: true      # drop the slices without any labelled pixel
+
+# --- Augmentations (2D, train loader only) ---
+# Each entry is a MONAI dictionary transform: `name` = class in monai.transforms, the other keys = its arguments.
+#   keys:    defaults to [image, label]; use `keys: image` for intensity transforms (the mask must not change)
+#   mode:    spatial transforms that interpolate need [bilinear, nearest] (nearest keeps the mask as class indices)
+#   enabled: optional, false to keep an entry in the file without using it
+augmentations:
+  - name: RandFlipd
+    prob: 0.5
+    spatial_axis: 0
+  - name: RandFlipd
+    prob: 0.5
+    spatial_axis: 1
+  - name: RandRotate90d
+    prob: 0.5
+    max_k: 3
+  - name: RandRotated
+    prob: 0.3
+    range_x: 0.26       # radians (~15 deg)
+    mode: [bilinear, nearest]
+    padding_mode: zeros
+  - name: RandZoomd
+    prob: 0.3
+    min_zoom: 0.9
+    max_zoom: 1.1
+    mode: [bilinear, nearest]
+    padding_mode: constant
+  - name: RandGaussianNoised
+    keys: image
+    prob: 0.2
+    mean: 0.0
+    std: 0.02
+  - name: RandAdjustContrastd
+    keys: image
+    prob: 0.2
+    gamma: [0.8, 1.2]
+
+  # --- Other MONAI augmentations (disabled, set enabled: true to use them) ---
+  - name: RandScaleIntensityd       # image * (1 + factor)
+    enabled: false
+    keys: image
+    prob: 0.2
+    factors: 0.1
+  - name: RandShiftIntensityd       # image + offset
+    enabled: false
+    keys: image
+    prob: 0.2
+    offsets: 0.1
+  - name: RandGaussianSmoothd       # blur
+    enabled: false
+    keys: image
+    prob: 0.2
+    sigma_x: [0.5, 1.0]
+    sigma_y: [0.5, 1.0]
+  - name: RandBiasFieldd            # MRI intensity inhomogeneity
+    enabled: false
+    keys: image
+    prob: 0.2
+    coeff_range: [0.0, 0.1]
+  - name: RandAffined               # rotation + scale + translation in one transform
+    enabled: false
+    prob: 0.3
+    rotate_range: 0.26
+    scale_range: [0.1, 0.1]
+    translate_range: [10, 10]
+    mode: [bilinear, nearest]
+    padding_mode: zeros
+  - name: Rand2DElasticd            # elastic deformation
+    enabled: false
+    prob: 0.2
+    spacing: [30, 30]
+    magnitude_range: [1, 2]
+    mode: [bilinear, nearest]
+    padding_mode: zeros
+  - name: RandSpatialCropd          # random crop (changes the slice size: the model sees smaller slices)
+    enabled: false
+    roi_size: [192, 192]
+    random_size: false

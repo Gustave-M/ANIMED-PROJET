@@ -1,0 +1,12 @@
+# INFERENCE CONFIG: miniUNet-v1 on the augmentation-free dataset
+# python inference/infer.py --config configs/inference/miniUNet-v1-aug-free.yaml
+# Output: <output_dir>/<run_name>/<checkpoint_name>/slice_XXXX.png  (image | ground truth | prediction)
+#         <output_dir>/<run_name>/<checkpoint_name>/info.yaml        (model, dataset, augmentations summary)
+
+checkpoint: models/miniUNet-v1_20261103_150128/best.pt
+dataset_config: configs/datasets/animed-augmentation-free.yaml
+split: train
+num_samples: 16
+num_workers: 1
+device: auto
+output_dir: outputs

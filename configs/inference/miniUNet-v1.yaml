@@ -1,0 +1,12 @@
+# INFERENCE CONFIG: predictions of a trained checkpoint, saved as PNG
+# python inference/infer.py --config configs/inference/miniUNet-v1.yaml
+# Output: <output_dir>/<run_name>/<checkpoint_name>/slice_XXXX.png  (image | ground truth | prediction)
+#         <output_dir>/<run_name>/<checkpoint_name>/info.yaml        (model, dataset, augmentations summary)
+
+checkpoint: models/<run_name>/best.pt   # replace <run_name> with a folder of models/ (or pass --checkpoint)
+dataset_config: null    # null = the dataset config saved in the checkpoint
+split: train            # no other split with masks for now
+num_samples: 16         # slices saved, evenly spaced over the split (null = all of them)
+num_workers: 1
+device: auto
+output_dir: outputs

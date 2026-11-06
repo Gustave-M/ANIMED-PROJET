@@ -4,12 +4,14 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 class MiniUNet2D(nn.Module):
-    '''Small 2D U-Net for binary segmentation (in_channels = number of modalities).'''
-    def __init__(self, in_channels=3, out_channels=1, base=16):
+    '''Small 2D U-Net for segmentation (in_channels = number of modalities, out_channels = number of classes).
+    dropout: Dropout2d probability at the end of each conv block (0 = no dropout).'''
+    def __init__(self, in_channels=3, out_channels=1, base=16, dropout=0.0):
         super().__init__()
-        def block(i, o):
+        def block(i, o):  # dropout appended last: checkpoints saved before it was added still load
             return nn.Sequential(nn.Conv2d(i, o, 3, padding=1), nn.ReLU(inplace=True),
-                                 nn.Conv2d(o, o, 3, padding=1), nn.ReLU(inplace=True))
+                                 nn.Conv2d(o, o, 3, padding=1), nn.ReLU(inplace=True),
+                                 nn.Dropout2d(dropout))
         self.enc1, self.enc2 = block(in_channels, base), block(base, base * 2)
         self.bottleneck = block(base * 2, base * 4)
         self.pool = nn.MaxPool2d(2)
