@@ -159,11 +159,16 @@ def _plain(x: torch.Tensor) -> torch.Tensor:
 
 
 class SliceDataset(Dataset):
-    """Splits 3D volumes (C, H, W, D) into 2D slices (C, H, W)."""
+    """Splits 3D volumes (C, H, W, D) into 2D slices (C, H, W).
 
-    def __init__(self, volumes, slice_transform=None, slice_axis=2, skip_empty=True):
+    If `clean_transform` is provided, each sample also contains `image_clean` and `label_clean`:
+    the same slice after resize only (no augmentations), useful to compare clean vs. augmented views.
+    """
+
+    def __init__(self, volumes, slice_transform=None, clean_transform=None, slice_axis=2, skip_empty=True):
         self.volumes = volumes
         self.t = slice_transform
+        self.clean_t = clean_transform
         self.dim = slice_axis + 1  # +1: channel comes first
 
         self.index = []
@@ -183,11 +188,19 @@ class SliceDataset(Dataset):
 
         # 2D copy of the slice
         d = {k: _plain(vol[k]).select(self.dim, s).clone() for k in KEYS}  # copy: do not modify the cache
-        if self.t is not None: # Apply augmentation to the copy
+
+        if self.clean_t is not None:
+            clean = self.clean_t({k: val.clone() for k, val in d.items()})
+
+        if self.t is not None:
             d = self.t(d)
 
-        return {"image": torch.as_tensor(d["image"]).float(),
-                "label": torch.as_tensor(d["label"]).round().long()}
+        result = {"image": torch.as_tensor(d["image"]).float(),
+                  "label": torch.as_tensor(d["label"]).round().long()}
+        if self.clean_t is not None:
+            result["image_clean"] = torch.as_tensor(clean["image"]).float()
+            result["label_clean"] = torch.as_tensor(clean["label"]).round().long()
+        return result
 
 
 # ============================================================================
@@ -226,10 +239,13 @@ def build_dataloader(
     skip_empty=True,
     cache_rate=1.0,
     source_kwargs=None,
+    return_clean=False,
 ) -> SegDataLoader:
-    """Entry point: builds the 2D DataLoader for dataset `name`."""
-    is_train = split == "train"
+    """Entry point: builds the 2D DataLoader for dataset `name`.
 
+    `return_clean`: each sample also contains `image_clean`/`label_clean` (resize-only, no augmentations).
+    Useful alongside augmentations to compare the clean and augmented views of the same slice.
+    """
     source = get_source(name, **(source_kwargs or {}))
 
     volumes = CacheDataset( # Load the 3D dataset and normalize it
@@ -238,9 +254,11 @@ def build_dataloader(
         cache_rate=cache_rate,
         num_workers=num_workers,
     )
+    clean_transform = source.slice_transforms(spatial_size=spatial_size) if return_clean else None
     ds = SliceDataset(
         volumes,
         slice_transform=source.slice_transforms(spatial_size=spatial_size, augmentations=augmentations),
+        clean_transform=clean_transform,
         slice_axis=source.slice_axis,
         skip_empty=skip_empty,
     )
@@ -254,9 +272,11 @@ def build_dataloader(
     )
 
 
-def build_dataloader_from_config(cfg, split="train", augment=False, batch_size=4, shuffle=True, num_workers=1) -> SegDataLoader:
+def build_dataloader_from_config(cfg, split="train", augment=False, batch_size=4, shuffle=True, num_workers=1,
+                                  return_clean=False) -> SegDataLoader:
     """build_dataloader from a dataset config (dict or path to a yaml of configs/datasets/).
-    `augment`: apply cfg["augmentations"] (True for the train loader only)."""
+    `augment`: apply cfg["augmentations"] (True for the train loader only).
+    `return_clean`: also return `image_clean`/`label_clean` (resize-only) alongside the main sample."""
     if isinstance(cfg, str):
         from configs import load_config
         cfg = load_config(cfg)
@@ -275,6 +295,7 @@ def build_dataloader_from_config(cfg, split="train", augment=False, batch_size=4
         skip_empty=sl["skip_empty"],
         cache_rate=pre["cache_rate"],
         source_kwargs={"root": cfg["root"], "splits": cfg["splits"]},
+        return_clean=return_clean,
     )
 
 
