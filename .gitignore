@@ -17,3 +17,6 @@ models/
 
 ### Inference outputs ###
 outputs/
+
+### AGENTS ###
+.claude/*
