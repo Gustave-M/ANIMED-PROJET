@@ -1,13 +1,10 @@
-"""U-Net 2D from scratch — chapitre 1 du cours (voir cours/01_unet/)."""
+"""U-Net 2D from scratch ."""
 
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
 
-# ---------------------------------------------------------------------------
-# Leçon 1.1 — cours/01_unet/1.1_double_conv.md
-# ---------------------------------------------------------------------------
 class DoubleConv(nn.Module):
     """(Conv3x3 -> BN -> ReLU) x 2. Conserve H et W."""
 
@@ -27,9 +24,7 @@ class DoubleConv(nn.Module):
     def forward(self, x: torch.Tensor) -> torch.Tensor:
        return self.block(x) 
 
-# ---------------------------------------------------------------------------
-# Leçon 1.2 — cours/01_unet/1.2_down.md
-# ---------------------------------------------------------------------------
+
 class Down(nn.Module):
     """MaxPool 2x2 puis DoubleConv. Divise H et W par 2."""
 
@@ -42,9 +37,6 @@ class Down(nn.Module):
         return self.conv(self.pool(x))
 
 
-# ---------------------------------------------------------------------------
-# Leçon 1.3 — cours/01_unet/1.3_up.md
-# ---------------------------------------------------------------------------
 class Up(nn.Module):
     """Up-conv 2x2, alignement sur la skip connection, concaténation, DoubleConv."""
 
@@ -61,13 +53,10 @@ class Up(nn.Module):
         cat = torch.cat([skip, pad], dim=1)
         return self.conv(cat)
 
-# ---------------------------------------------------------------------------
-# Leçon 1.4 — cours/01_unet/1.4_unet.md
-# ---------------------------------------------------------------------------
+
 class UNet(nn.Module):
     def __init__(self, in_channels: int = 1, n_classes: int = 5, base: int = 64, p_drop: float = 0.5):
         super().__init__()
-        # TODO: self.inc, self.down1..4, self.dropout, self.up1..4, self.outc
         self.inc = DoubleConv(in_channels, base)
 
         self.down1 = Down(base, 2*base)
@@ -102,9 +91,7 @@ class UNet(nn.Module):
 
         return self.outc(y5)
 
-# ---------------------------------------------------------------------------
-# Leçon 1.5 — cours/01_unet/1.5_mc_dropout.md
-# ---------------------------------------------------------------------------
+
 def enable_mc_dropout(model: nn.Module) -> nn.Module:
     """Mode d'inférence pour TTD : tout en eval, sauf les couches de dropout."""
     model = model.eval()

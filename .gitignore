@@ -11,3 +11,4 @@ Icon*
 example.ipynb
 uv.lock 
 pyproject.toml
+*.pt
