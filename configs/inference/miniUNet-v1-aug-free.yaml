@@ -3,7 +3,7 @@
 # Output: <output_dir>/<run_name>/<checkpoint_name>/slice_XXXX.png  (image | ground truth | prediction)
 #         <output_dir>/<run_name>/<checkpoint_name>/info.yaml        (model, dataset, augmentations summary)
 
-checkpoint: models/miniUNet-v1_20261103_150128/best.pt
+checkpoint: models/miniUNet-v1_20261108_133905/best.pt
 dataset_config: configs/datasets/animed-augmentation-free.yaml
 split: train
 num_samples: 16

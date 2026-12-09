@@ -61,6 +61,7 @@ class VolumeSource:
 
     num_classes = 2         # background included (= model out_channels)
     modalities = ["image"]  # input channels names (model in_channels = len(modalities))
+    class_names = None      # list[str] of length num_classes; None = generic "class_i" names
     slice_axis = 2          # slicing axis in the volume (channel excluded)
     reader = None           # MONAI reader (None = auto from the file extension)
     splits = {}             # {split: patient ids}, can be overridden by the config
@@ -118,6 +119,7 @@ def build_augmentations(augmentations=None) -> list:
 @register_dataset("INAMED")
 class InamedSource(VolumeSource):
     num_classes = 5  # background, two kidneys, liver, and ...
+    class_names = ["background", "kidney_r", "kidney_l", "liver", "organ_4"]
     modalities = ["T2SPIR"]
     reader = "NibabelReader"
     splits = {
@@ -223,6 +225,13 @@ class SegDataLoader(DataLoader):
     def get_out_channels(self) -> int:
         """Number of classes, background included = model out_channels."""
         return self.source.num_classes
+
+    def get_class_names(self) -> list[str]:
+        """Class names for each output channel; falls back to generic 'class_i' names."""
+        names = getattr(self.source, "class_names", None)
+        if names:
+            return list(names)
+        return [f"class_{i}" for i in range(self.source.num_classes)]
 
 
 def build_dataloader(
