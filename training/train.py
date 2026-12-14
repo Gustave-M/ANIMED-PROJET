@@ -82,16 +82,23 @@ def build_scheduler(cfg, optimizer):
 # ============================================================================
 
 @torch.no_grad()
-def evaluate(model, loader, device):
-    """Mean Dice over the foreground classes (background excluded)."""
+def evaluate(model, loader, device, loss_fn=None):
+    """Mean Dice over foreground classes + optional loss on the validation set."""
     model.eval()
     n = loader.get_out_channels()
     metric = DiceMetric(include_background=False, reduction="mean")
+    total_loss = 0.
     for batch in loader:
         x, y = batch["image"].to(device), batch["label"].to(device)
-        pred = model(x).argmax(1, keepdim=True)
+        logits = model(x)
+        pred = logits.argmax(1, keepdim=True)
         metric(one_hot(pred, n), one_hot(y, n))
-    return metric.aggregate().item()
+        if loss_fn is not None:
+            total_loss += loss_fn(logits, y).item()
+    result = {"val_dice": metric.aggregate().item()}
+    if loss_fn is not None:
+        result["val_loss"] = total_loss / len(loader)
+    return result
 
 
 # ============================================================================
@@ -132,24 +139,34 @@ def train(cfg):
     print(f"- Checkpoints in {run_dir}")
 
     epochs = cfg["training"]["epochs"]
+    n_classes = train_loader.get_out_channels()
     history = []  # one dict of metrics per epoch
     best = None
     for epoch in range(1, epochs + 1):
         model.train()
         epoch_loss = 0.
+        train_dice_metric = DiceMetric(include_background=False, reduction="mean")
         for batch in tqdm(train_loader, desc=f"epoch {epoch}/{epochs}", leave=False):
             x, y = batch["image"].to(device), batch["label"].to(device)
             optimizer.zero_grad()
-            loss = loss_fn(model(x), y)
+            logits = model(x)
+            loss = loss_fn(logits, y)
             loss.backward()
             optimizer.step()
             epoch_loss += loss.item()
+            with torch.no_grad():
+                pred = logits.argmax(1, keepdim=True)
+                train_dice_metric(one_hot(pred, n_classes), one_hot(y, n_classes))
         if scheduler is not None:
             scheduler.step()
 
-        metrics = {"epoch": epoch, "train_loss": epoch_loss / len(train_loader)}
+        metrics = {
+            "epoch": epoch,
+            "train_loss": epoch_loss / len(train_loader),
+            "train_dice": train_dice_metric.aggregate().item(),
+        }
         if val_loader is not None and epoch % cfg["validation"]["every_n_epochs"] == 0:
-            metrics["val_dice"] = evaluate(model, val_loader, device)
+            metrics.update(evaluate(model, val_loader, device, loss_fn=loss_fn))
         history.append(metrics)
         print(" | ".join(f"{k} {v:.4f}" if isinstance(v, float) else f"{k} {v}" for k, v in metrics.items()))
 
@@ -176,13 +193,29 @@ def train(cfg):
 
 
 def plot_history(history, path=None):
-    fig, ax = plt.subplots()
-    ax.plot([h["epoch"] for h in history], [h["train_loss"] for h in history], marker="o", label="train loss")
+    epochs = [h["epoch"] for h in history]
     val = [h for h in history if "val_dice" in h]
-    if val:
-        ax.plot([h["epoch"] for h in val], [h["val_dice"] for h in val], marker="o", label="val Dice")
-    ax.set_xlabel("epoch")
-    ax.legend()
+    val_epochs = [h["epoch"] for h in val]
+
+    fig, axes = plt.subplots(2, 2, figsize=(10, 7))
+    fig.suptitle("Training history")
+
+    axes[0, 0].plot(epochs, [h["train_loss"] for h in history], marker="o")
+    axes[0, 0].set_title("train loss")
+
+    axes[0, 1].plot(val_epochs, [h["val_loss"] for h in val], marker="o", color="tab:orange")
+    axes[0, 1].set_title("val loss")
+
+    axes[1, 0].plot(epochs, [h["train_dice"] for h in history], marker="o", color="tab:green")
+    axes[1, 0].set_title("train dice")
+
+    axes[1, 1].plot(val_epochs, [h["val_dice"] for h in val], marker="o", color="tab:red")
+    axes[1, 1].set_title("val dice")
+
+    for ax in axes.flat:
+        ax.set_xlabel("epoch")
+
+    fig.tight_layout()
     if path is not None:
         fig.savefig(path)
     return fig
