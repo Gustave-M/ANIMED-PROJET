@@ -1,0 +1,66 @@
+# TRAINING CONFIG — SegUNet2D v3
+# Loss: DiceCELoss with per-class CE weights (precision rebalance for spleen/kidney_l)
+# Rationale: v2 DiceFocalLoss hallucinates small classes on absent slices
+#   (spleen dice 0.46, 10 hallucinated/24; kidney_l 0.71; liver 0.80).
+#   Adding a weighted CE component penalises false positives on rare classes more heavily.
+# Scheduler: CosineAnnealingWarmRestarts (3 cycles × 50 epochs = 150 total)
+# python training/train.py --config configs/training/segUNet-v3.yaml
+
+experiment:
+  name: segUNet-v3
+  seed: 42
+  device: auto
+
+data:
+  dataset_config: configs/datasets/animed-v3.yaml
+  train_split: train
+  batch_size: 8
+  num_workers: 2
+  shuffle: true
+
+# in_channels / out_channels come from the dataset loader (not set here)
+model:
+  architecture: SegUNet2D
+  kwargs:
+    base: 16
+    dropout: 0.3
+    attention: true
+
+loss:
+  name: DiceCELoss
+  kwargs:
+    softmax: true
+    to_onehot_y: true
+    include_background: false     # Dice part ignores background
+    lambda_dice: 1.0
+    lambda_ce: 1.0
+    weight: [0.5, 1.0, 2.0, 1.5, 3.0]   # [bg, kidney_r, kidney_l, liver, spleen]
+
+optimizer:
+  name: AdamW
+  kwargs:
+    lr: 1.0e-3
+    weight_decay: 1.0e-4
+
+scheduler:
+  name: CosineAnnealingWarmRestarts   # 3 restarts over 150 epochs: coarse → refine → fine-tune
+  kwargs:
+    T_0: 50
+    T_mult: 1
+    eta_min: 1.0e-6
+
+training:
+  epochs: 150
+
+validation:
+  enabled: true
+  split: train
+  every_n_epochs: 2
+
+checkpoint:
+  output_dir: models
+  save_every_n_epochs: 10
+  save_last: true
+  save_best: true
+  monitor: val_dice
+  mode: max

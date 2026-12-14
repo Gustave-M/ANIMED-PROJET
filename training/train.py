@@ -64,7 +64,11 @@ def build_model(cfg, loader):
 
 
 def build_loss(cfg):
-    return getattr(monai.losses, cfg["loss"]["name"])(**cfg["loss"]["kwargs"])
+    kwargs = dict(cfg["loss"]["kwargs"])
+    # YAML lists -> Tensor for loss kwargs that expect a Tensor (e.g. class weights).
+    if "weight" in kwargs and isinstance(kwargs["weight"], list):
+        kwargs["weight"] = torch.tensor(kwargs["weight"], dtype=torch.float32)
+    return getattr(monai.losses, cfg["loss"]["name"])(**kwargs)
 
 
 def build_optimizer(cfg, model):
