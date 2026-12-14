@@ -1,0 +1,60 @@
+# TRAINING CONFIG — SegUNet2D v1
+# 4-level residual attention UNet, strong augmentation, AdamW + cosine schedule
+# python training/train.py --config configs/training/segUNet-v1.yaml
+
+experiment:
+  name: segUNet-v1
+  seed: 42
+  device: auto
+
+data:
+  dataset_config: configs/datasets/animed-v2.yaml
+  train_split: train
+  batch_size: 8
+  num_workers: 2
+  shuffle: true
+
+# in_channels / out_channels come from the dataset loader (not set here)
+model:
+  architecture: SegUNet2D
+  kwargs:
+    base: 16              # channels: [16, 32, 64, 128, 256] — ~2.6M params
+    dropout: 0.3          # Dropout2d inside every ResBlock; enables calibrated TTD
+    attention: true       # Oktay et al. 2018 additive attention gates
+
+loss:
+  name: DiceCELoss
+  kwargs:
+    softmax: true
+    to_onehot_y: true
+    include_background: false   # focus loss on 4 foreground organs
+    lambda_dice: 1.0
+    lambda_ce: 0.5              # Dice dominates
+
+optimizer:
+  name: AdamW
+  kwargs:
+    lr: 1.0e-3
+    weight_decay: 1.0e-4
+
+scheduler:
+  name: CosineAnnealingLR       # LR annealed from 1e-3 to ~0 over 100 epochs
+  kwargs:
+    T_max: 100
+    eta_min: 1.0e-6
+
+training:
+  epochs: 100
+
+validation:
+  enabled: true
+  split: train            # no held-out split yet (only 8 labelled patients)
+  every_n_epochs: 2
+
+checkpoint:
+  output_dir: models
+  save_every_n_epochs: 10
+  save_last: true
+  save_best: true
+  monitor: val_dice
+  mode: max

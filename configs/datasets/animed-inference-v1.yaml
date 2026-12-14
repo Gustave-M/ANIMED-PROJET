@@ -1,0 +1,26 @@
+# DATASET CONFIG: INAMED, single patient for inference demo (patient 01)
+# Patient 01 is in the training split but we use it here for inference demonstration.
+# Used by: inference/infer_mc.py
+
+name: INAMED
+root: null
+
+splits:
+  train: [1]   # single patient with ground-truth mask
+
+preprocessing:
+  orientation: RAS
+  pixdim: null
+  intensity:
+    lower: 0.5
+    upper: 99.5
+    b_min: 0.0
+    b_max: 1.0
+    clip: true
+  cache_rate: 1.0
+
+slicing:
+  spatial_size: [256, 256]
+  skip_empty: true
+
+augmentations: []   # no augmentations — TTA applies them manually in the MC loop

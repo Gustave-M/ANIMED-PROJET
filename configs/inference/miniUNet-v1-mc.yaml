@@ -1,0 +1,38 @@
+# MC INFERENCE CONFIG: TTA / TTD / TTA+TTD uncertainty estimation
+# python inference/infer_mc.py --config configs/inference/miniUNet-v1-mc.yaml
+# Output: outputs/<run_name>/<ckpt_name>_mc_N<n_mc_samples>/
+
+checkpoint: models/<run_name>/best.pt   # replace <run_name> or pass --checkpoint
+dataset_config: configs/datasets/animed-inference-v1.yaml
+split: train
+device: auto
+num_workers: 1
+output_dir: outputs
+
+# --- Monte Carlo settings ---
+n_mc_samples: 20          # N simulation runs (paper plateau at ~20)
+ttd_dropout_p: 0.5        # Dropout probability injected at test time for TTD
+                          # NOTE: effective even if model was trained with dropout=0.0
+modes:
+  - baseline
+  - ttd
+  - tta
+  - tta+ttd
+
+# --- Slice selection ---
+slices: null              # null = use num_vis_slices evenly spaced; or list of indices: [10, 20, 30]
+num_vis_slices: null      # null = save all slices (recommended for single patient)
+
+# --- TTA augmentation parameters (mirror training augmentations) ---
+tta_augmentations:
+  flip_prob: 0.5
+  rot90_prob: 0.5
+  rotation_prob: 0.3
+  rotation_range: 0.26    # ~15 degrees in radians
+  zoom_prob: 0.3
+  zoom_min: 0.9
+  zoom_max: 1.1
+  noise_prob: 0.2
+  noise_std: 0.02
+  contrast_prob: 0.2
+  gamma_range: [0.8, 1.2]
