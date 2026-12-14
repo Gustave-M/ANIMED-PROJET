@@ -18,7 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from configs import load_config, project_path
 from datasets.loaders import build_dataloader_from_config
 from architectures import get_architecture
-from inference.metrics import MetricsAccumulator
+from inference.metrics import MetricsAccumulator, Dice3DAccumulator
 
 import numpy as np
 import torch
@@ -204,12 +204,13 @@ def infer(cfg, checkpoint=None):
 
     # Evenly-spaced indices for visualization (all slices are used for metrics)
     n_total = len(ds)
-    n_vis = n_total if cfg["num_samples"] is None else min(cfg["num_samples"], n_total)
+    n_vis = n_total if cfg.get("num_samples") is None else min(cfg["num_samples"], n_total)
     vis_set = set(np.linspace(0, n_total - 1, n_vis).round().astype(int))
 
     # Map volume index → patient ID (order matches source.files(split))
     patient_list = list(loader.source.splits.get(cfg["split"], range(n_total)))
     accumulator = MetricsAccumulator(num_classes, class_names)
+    acc3d = Dice3DAccumulator(num_classes, class_names)
     n_saved = 0
 
     for i in range(n_total):
@@ -221,6 +222,7 @@ def infer(cfg, checkpoint=None):
         v, _ = ds.index[i]
         label_gt = sample.get("label_clean", sample["label"])[0]
         accumulator.update(patient_list[v], pred, label_gt)
+        acc3d.update(patient_list[v], pred, label_gt)
 
         if i in vis_set:
             image_clean = sample["image_clean"][0] if "image_clean" in sample else None
@@ -230,14 +232,18 @@ def infer(cfg, checkpoint=None):
             n_saved += 1
 
     metrics = accumulator.compute()
+    metrics["dice_3d"] = acc3d.compute()
     save_metrics(out_dir, metrics)
     save_metrics_plots(out_dir, metrics)
     save_info(out_dir, checkpoint, cfg, ckpt, dataset_cfg, n_saved, metrics)
 
     g = metrics["global"]
+    g3d = metrics["dice_3d"]["global"]
     print(f"- {n_saved} slices saved in {out_dir}")
-    print(f"- mean Dice (fg): {g['mean_dice_fg']:.4f}  ({g['n_patients']} patients, {n_total} slices)")
-    print("  per class: " + ", ".join(f"{k}={v:.4f}" for k, v in g["per_class"].items()))
+    print(f"- mean Dice 2D (fg): {g['mean_dice_fg']:.4f}  ({g['n_patients']} patients, {n_total} slices)")
+    print("  per class 2D: " + ", ".join(f"{k}={v:.4f}" for k, v in g["per_class"].items()))
+    print(f"- mean Dice 3D (fg): {g3d['mean_dice_fg']:.4f}")
+    print("  per class 3D: " + ", ".join(f"{k}={v:.4f}" for k, v in g3d["per_class"].items()))
     return out_dir
 
 
