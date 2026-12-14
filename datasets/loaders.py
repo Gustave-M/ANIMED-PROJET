@@ -118,8 +118,8 @@ def build_augmentations(augmentations=None) -> list:
 
 @register_dataset("INAMED")
 class InamedSource(VolumeSource):
-    num_classes = 5  # background, two kidneys, liver, and ...
-    class_names = ["background", "kidney_r", "kidney_l", "liver", "organ_4"]
+    num_classes = 5  # background, two kidneys, liver, spleen
+    class_names = ["background", "kidney_r", "kidney_l", "liver", "spleen"]
     modalities = ["T2SPIR"]
     reader = "NibabelReader"
     splits = {
