@@ -1,0 +1,34 @@
+# MC INFERENCE CONFIG — SegUNet2D v3 (DiceCELoss + class weights)
+# python inference/infer_mc.py --config configs/inference/segUNet-v3-mc.yaml
+# Output: outputs/<run_name>/<ckpt_name>_mc_N<n_mc_samples>/
+
+checkpoint: models/<run_name>/best.pt   # replace <run_name> after training
+dataset_config: configs/datasets/animed-inference-v1.yaml   # patient 1, aug-free
+split: train
+device: auto
+num_workers: 2
+output_dir: outputs
+
+n_mc_samples: 20
+ttd_dropout_p: 0.5        # model trained with dropout=0.3: TTD is well-calibrated
+modes:
+  - baseline
+  - ttd
+  - tta
+  - tta+ttd
+
+slices: null
+num_vis_slices: null      # save all slices for the single patient
+
+tta_augmentations:        # mirrors animed-v3.yaml augmentations
+  flip_prob: 0.5
+  rot90_prob: 0.5
+  rotation_prob: 0.4
+  rotation_range: 0.35    # ±20° (up from 0.26 / ±15° in v1)
+  zoom_prob: 0.4
+  zoom_min: 0.85
+  zoom_max: 1.15
+  noise_prob: 0.3
+  noise_std: 0.03
+  contrast_prob: 0.3
+  gamma_range: [0.75, 1.3]
