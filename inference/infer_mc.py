@@ -430,6 +430,273 @@ def save_summary(
     plt.close(fig)
 
 
+def save_diagnostics_fig(
+    out_dir: str,
+    all_metrics: dict,
+    modes_to_run: list,
+    class_names: list,
+    ckpt_info: dict,
+) -> None:
+    """Save diagnostics.png: 4-row figure with precision/recall, hallucination/miss,
+    Dice distribution, and over-seg/specificity table per class and mode.
+
+    Args:
+        out_dir       : output directory.
+        all_metrics   : {mode: compute() output} — each mode must have a "diagnostics" key.
+        modes_to_run  : ordered list of modes.
+        class_names   : list of class name strings (including background).
+        ckpt_info     : dict with keys checkpoint, architecture, epoch, val_dice.
+    """
+    from matplotlib.patches import Patch
+
+    n_modes = len(modes_to_run)
+    n_classes = len(class_names)
+
+    fig = plt.figure(figsize=(14, 16))
+    gs = gridspec.GridSpec(
+        4,
+        1,
+        figure=fig,
+        height_ratios=[1, 1, 1, 0.9],
+        hspace=0.5,
+    )
+
+    # ---- Shared x positions for class groupings --------------------------------
+    x = np.arange(n_classes)
+    group_width = 0.8  # fraction of a class slot used by all bars in a group
+
+    # =========================================================================
+    # Row 0 — Precision vs Recall grouped bars
+    # =========================================================================
+    ax_pr = fig.add_subplot(gs[0])
+    ax_pr.set_title(
+        "Precision / Recall per class — MC mode comparison",
+        fontsize=11,
+    )
+
+    # Each mode has 2 sub-bars (precision + recall).  Total bars per class group = n_modes * 2.
+    n_subbars = n_modes * 2
+    bar_w = group_width / n_subbars
+
+    for i, mode in enumerate(modes_to_run):
+        color = MODE_COLORS[i % len(MODE_COLORS)]
+        diag_global = all_metrics[mode]["diagnostics"]["global"]["per_class"]
+
+        prec_vals = [diag_global.get(c, {}).get("precision", 0.0) for c in class_names]
+        rec_vals = [diag_global.get(c, {}).get("recall", 0.0) for c in class_names]
+
+        # Offset within the group: precision bar first, then recall bar
+        offset_prec = x + (-n_subbars / 2.0 + 2 * i + 0.5) * bar_w
+        offset_rec = x + (-n_subbars / 2.0 + 2 * i + 1.5) * bar_w
+
+        bars_p = ax_pr.bar(offset_prec, prec_vals, bar_w, color=color, label=MODE_LABELS.get(mode, mode))
+        bars_r = ax_pr.bar(offset_rec, rec_vals, bar_w, color=color, hatch="///", alpha=0.75, label="_nolegend_")
+
+        for bar, v in zip(bars_p, prec_vals):
+            ax_pr.text(
+                bar.get_x() + bar.get_width() / 2,
+                bar.get_height() + 0.01,
+                f"{v:.2f}",
+                ha="center", va="bottom", fontsize=6,
+            )
+        for bar, v in zip(bars_r, rec_vals):
+            ax_pr.text(
+                bar.get_x() + bar.get_width() / 2,
+                bar.get_height() + 0.01,
+                f"{v:.2f}",
+                ha="center", va="bottom", fontsize=6,
+            )
+
+    ax_pr.set_xticks(x)
+    ax_pr.set_xticklabels(class_names, fontsize=9)
+    ax_pr.set_ylim(0, 1.25)
+    ax_pr.set_ylabel("Score", fontsize=9)
+
+    # Legend: mode colours + solid/hatched style explanations
+    mode_handles, mode_labels = ax_pr.get_legend_handles_labels()
+    style_extras = [
+        Patch(facecolor="gray", label="Precision (solid)"),
+        Patch(facecolor="gray", hatch="///", alpha=0.75, label="Recall (///)"),
+    ]
+    ax_pr.legend(
+        handles=mode_handles + style_extras,
+        fontsize=7,
+        loc="upper right",
+        ncol=2,
+    )
+
+    # =========================================================================
+    # Row 1 — Hallucination vs Miss counts
+    # =========================================================================
+    ax_hm = fig.add_subplot(gs[1])
+    ax_hm.set_title(
+        "Hallucination (gt−pred+) vs Miss (gt+pred−) slices per class",
+        fontsize=11,
+    )
+
+    n_subbars_hm = n_modes * 2
+    bar_w_hm = group_width / n_subbars_hm
+
+    for i, mode in enumerate(modes_to_run):
+        color = MODE_COLORS[i % len(MODE_COLORS)]
+        diag_global = all_metrics[mode]["diagnostics"]["global"]["per_class"]
+
+        hall_vals = [diag_global.get(c, {}).get("hallucination_count", 0) for c in class_names]
+        miss_vals = [diag_global.get(c, {}).get("miss_count", 0) for c in class_names]
+
+        offset_hall = x + (-n_subbars_hm / 2.0 + 2 * i + 0.5) * bar_w_hm
+        offset_miss = x + (-n_subbars_hm / 2.0 + 2 * i + 1.5) * bar_w_hm
+
+        bars_h = ax_hm.bar(offset_hall, hall_vals, bar_w_hm, color=color, label=MODE_LABELS.get(mode, mode))
+        bars_m = ax_hm.bar(offset_miss, miss_vals, bar_w_hm, color=color, hatch="xxx", alpha=0.75, label="_nolegend_")
+
+        for bar, v in zip(bars_h, hall_vals):
+            ax_hm.text(
+                bar.get_x() + bar.get_width() / 2,
+                bar.get_height() + 0.1,
+                str(int(v)),
+                ha="center", va="bottom", fontsize=6,
+            )
+        for bar, v in zip(bars_m, miss_vals):
+            ax_hm.text(
+                bar.get_x() + bar.get_width() / 2,
+                bar.get_height() + 0.1,
+                str(int(v)),
+                ha="center", va="bottom", fontsize=6,
+            )
+
+    ax_hm.set_xticks(x)
+    ax_hm.set_xticklabels(class_names, fontsize=9)
+    ax_hm.set_ylabel("Slice count", fontsize=9)
+    ax_hm.yaxis.get_major_locator().set_params(integer=True)
+
+    hm_mode_handles, _ = ax_hm.get_legend_handles_labels()
+    hm_style_extras = [
+        Patch(facecolor="gray", label="Hallucination (solid)"),
+        Patch(facecolor="gray", hatch="xxx", alpha=0.75, label="Miss (xxx)"),
+    ]
+    ax_hm.legend(
+        handles=hm_mode_handles + hm_style_extras,
+        fontsize=7,
+        loc="upper right",
+        ncol=2,
+    )
+
+    # =========================================================================
+    # Row 2 — Dice distribution (manual box-ish view)
+    # =========================================================================
+    ax_dice = fig.add_subplot(gs[2])
+    ax_dice.set_title(
+        "Dice distribution per class across slices (median ● , p25–p75 band, min/max whiskers)",
+        fontsize=11,
+    )
+
+    # Group width per class, offset each mode within the group
+    group_w_dice = 0.75
+    slot_w = group_w_dice / n_modes
+
+    for i, mode in enumerate(modes_to_run):
+        color = MODE_COLORS[i % len(MODE_COLORS)]
+        diag_global = all_metrics[mode]["diagnostics"]["global"]["per_class"]
+
+        for j, cname in enumerate(class_names):
+            dd = diag_global.get(cname, {}).get("dice_distribution", {})
+            if not dd:
+                continue
+            x_pos = j + (-n_modes / 2.0 + i + 0.5) * slot_w
+
+            d_min = dd.get("min", 0.0)
+            d_max = dd.get("max", 0.0)
+            d_p25 = dd.get("p25", 0.0)
+            d_p75 = dd.get("p75", 0.0)
+            d_med = dd.get("median", 0.0)
+
+            # Whisker: min to max
+            ax_dice.plot([x_pos, x_pos], [d_min, d_max], color=color, linewidth=1.0, zorder=2)
+            # IQR bar: p25 to p75 (thicker)
+            ax_dice.plot([x_pos, x_pos], [d_p25, d_p75], color=color, linewidth=4.5, zorder=3, solid_capstyle="butt")
+            # Median dot
+            ax_dice.plot(x_pos, d_med, "o", color=color, markersize=5, zorder=4,
+                         markeredgecolor="white", markeredgewidth=0.5,
+                         label=MODE_LABELS.get(mode, mode) if j == 0 else "_nolegend_")
+
+    ax_dice.set_xticks(np.arange(n_classes))
+    ax_dice.set_xticklabels(class_names, fontsize=9)
+    ax_dice.set_ylim(-0.05, 1.05)
+    ax_dice.set_ylabel("Dice", fontsize=9)
+    ax_dice.legend(fontsize=7, loc="lower right")
+
+    # =========================================================================
+    # Row 3 — Over-seg ratio | Specificity table
+    # =========================================================================
+    ax_tbl = fig.add_subplot(gs[3])
+    ax_tbl.axis("off")
+    ax_tbl.set_title(
+        "Over-seg ratio (pred/gt) | Specificity — per class",
+        fontsize=10,
+        fontweight="bold",
+        pad=4,
+    )
+
+    col_labels = ["Mode"] + class_names
+    table_data = []
+    cell_colors = []
+
+    for mode in modes_to_run:
+        diag_global = all_metrics[mode]["diagnostics"]["global"]["per_class"]
+        row = [MODE_LABELS.get(mode, mode)]
+        row_colors = ["#f0f0f0"]  # header cell color for mode name
+        for cname in class_names:
+            pc = diag_global.get(cname, {})
+            over_seg = pc.get("over_seg_ratio")
+            spec = pc.get("specificity", 0.0)
+            if over_seg is None:
+                cell_text = f"— | {spec:.3f}"
+                bg = "white"
+            else:
+                cell_text = f"{over_seg:.2f} | {spec:.3f}"
+                if over_seg > 1.2:
+                    bg = "#fde0dc"
+                elif over_seg < 0.8:
+                    bg = "#dce7fd"
+                else:
+                    bg = "white"
+            row.append(cell_text)
+            row_colors.append(bg)
+        table_data.append(row)
+        cell_colors.append(row_colors)
+
+    tbl = ax_tbl.table(
+        cellText=table_data,
+        colLabels=col_labels,
+        cellColours=cell_colors,
+        loc="center",
+        cellLoc="center",
+    )
+    tbl.auto_set_font_size(False)
+    tbl.set_fontsize(7)
+    tbl.scale(1.0, 1.4)
+
+    # ---- Footer ----------------------------------------------------------------
+    ckpt_basename = os.path.basename(str(ckpt_info.get("checkpoint", "")))
+    arch = ckpt_info.get("architecture", "?")
+    epoch = ckpt_info.get("epoch", "?")
+    val_dice_val = ckpt_info.get("val_dice")
+    val_dice_str = f"{val_dice_val:.4f}" if val_dice_val is not None else "n/a"
+    fig.text(
+        0.5,
+        0.01,
+        f"checkpoint: {ckpt_basename}  |  arch: {arch}  |  epoch: {epoch}  |  val_dice: {val_dice_str}",
+        ha="center",
+        va="bottom",
+        fontsize=8,
+        color="#555555",
+    )
+
+    fig.savefig(os.path.join(out_dir, "diagnostics.png"), dpi=130, bbox_inches="tight")
+    plt.close(fig)
+
+
 def save_metrics(
     out_dir: str,
     all_metrics: dict,
@@ -720,6 +987,9 @@ def infer_mc(cfg: dict, checkpoint: str | None = None) -> str:
         class_names,
         sample_results_for_summary,
         ckpt_info,
+    )
+    save_diagnostics_fig(
+        out_dir, all_metrics, modes_to_run, class_names, ckpt_info,
     )
     save_info(out_dir, cfg, ckpt, dataset_cfg, n_total, modes_to_run, all_metrics)
 
