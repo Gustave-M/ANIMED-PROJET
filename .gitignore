@@ -1,14 +1,29 @@
-# Python-generated files
+# Python
 __pycache__/
 *.py[oc]
 build/
 dist/
 wheels/
 *.egg-info
-Icon*
-# Virtual environments
+.pytest_cache/
 .venv
-example.ipynb
-uv.lock 
-pyproject.toml
+
+# macOS / éditeurs
+.DS_Store
+Icon*
+*.swp
+*.save
+
+# Poids des modèles (trop lourds)
 *.pt
+
+# Notes personnelles / brouillons (non rendus)
+cours/
+oral_pipeline.md
+example.ipynb
+batch_viz.py
+data_inspecting.py
+
+# Copie locale des données et anciens runs
+datasets/
+animed/models/unet_20261118_094835/

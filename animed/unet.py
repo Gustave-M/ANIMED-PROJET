@@ -95,6 +95,8 @@ class UNet(nn.Module):
 def enable_mc_dropout(model: nn.Module) -> nn.Module:
     """Mode d'inférence pour TTD : tout en eval, sauf les couches de dropout."""
     model = model.eval()
+    # pour chaque couche qui dropout -> on la met en mode .train()
+    ## que pour ces couches là car on ne veut pas mettre les BatchNorm en train -> sinon le modèle serait modifier (running_mean et var)
     for mod in model.modules():
         if isinstance(mod, nn.Dropout2d):
             mod.train()
